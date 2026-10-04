@@ -3,18 +3,18 @@
  *
  * Deliberately minimal (v0.2):
  * - ONE tool: brave_search
- * - ONE key:  macOS keychain entry (service "pi-brave-search", account
- *   "brave-api-key") — never a plain file on disk
- * - no fallbacks, no caching, no curation — failures surface as plain errors
+ * - ONE key: BRAVE_API_KEY override, or macOS Keychain (service
+ *   "pi-brave-search", account "brave-api-key") — no plain-file storage
+ * - no API fallbacks, no caching, no curation — failures surface as plain errors
  *   so you can see exactly what went wrong
  *
  * Non-negotiables inherited from real-world use:
- * 1. the key is read at call time — rotate it in the keychain, no restart
+ * 1. credentials are resolved at call time — Keychain rotation needs no restart
  * 2. the key is redacted from every error message (Brave echoes the
  *    X-Subscription-Token back in some error bodies) and is never shown
  *    by any command or status output
  * 3. hard 30s timeout + caller abort propagation
- * 4. no key in keychain → loud, actionable failure (no silent env fallback)
+ * 4. missing or blank credentials → loud, actionable failure
  *
  * Roadmap (see README): domain filters, responseId storage for full content.
  */
@@ -37,6 +37,7 @@ const DEFAULT_RESULTS = 5;
 /** Cap per-source extracted text so one long page can't blow the context. */
 const MAX_CONTENT_CHARS = 8_000;
 
+const API_KEY_ENV = "BRAVE_API_KEY";
 const KEYCHAIN_SERVICE = "pi-brave-search";
 const KEYCHAIN_ACCOUNT = "brave-api-key";
 
@@ -126,10 +127,11 @@ export default function (pi: ExtensionAPI) {
 
     /** Runs each time the LLM calls the tool. */
     async execute(_toolCallId, params: SearchParams, signal?: AbortSignal) {
-      const apiKey = getApiKey();
-      if (!apiKey) {
-        throw new Error(keychainSetupInstructions());
+      const credential = getCredential();
+      if (!credential) {
+        throw new Error(credentialSetupInstructions());
       }
+      const apiKey = credential.key;
 
       const query = params.query.trim();
       if (query === "") {
@@ -222,18 +224,17 @@ export default function (pi: ExtensionAPI) {
   pi.registerCommand("brave-status", {
     description: "Show brave_search configuration status",
     handler: async (_args, ctx) => {
-      // Boolean check only — no part of the key is ever displayed.
-      const configured = getApiKey() !== null;
-      if (configured) {
+      // Report only the source, never key material; this does not validate it.
+      try {
+        const credential = getCredential();
         ctx.ui.notify(
-          `brave_search: configured (key in macOS keychain)`,
-          "info",
+          credential
+            ? `brave_search: configured (${credential.source}; not API-validated)`
+            : credentialSetupInstructions(),
+          credential ? "info" : "warning",
         );
-      } else {
-        ctx.ui.notify(
-          "brave_search: NOT configured — see the error text of a brave_search call",
-          "warning",
-        );
+      } catch (err) {
+        ctx.ui.notify((err as Error).message, "warning");
       }
     },
   });
@@ -241,12 +242,26 @@ export default function (pi: ExtensionAPI) {
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
-/**
- * Read the key from the macOS keychain at call time.
- * Returns null when the entry does not exist, the keychain is locked,
- * or we are not on macOS (in which case the tool fails loudly).
- */
-function getApiKey(): string | null {
+interface Credential {
+  key: string;
+  source: "BRAVE_API_KEY environment variable" | "macOS Keychain";
+}
+
+/** Resolve at call time. An explicit env override never falls back to Keychain. */
+function getCredential(): Credential | null {
+  const override = process.env[API_KEY_ENV];
+  if (override !== undefined) {
+    const key = override.trim();
+    if (!key) {
+      throw new Error(
+        `brave_search: ${API_KEY_ENV} is set but blank. Set a non-empty key or unset it to use platform credentials.`,
+      );
+    }
+    return { key, source: "BRAVE_API_KEY environment variable" };
+  }
+
+  if (process.platform !== "darwin") return null;
+
   try {
     const out = execFileSync(
       "security",
@@ -260,13 +275,21 @@ function getApiKey(): string | null {
       ],
       { encoding: "utf8", timeout: 5_000, stdio: ["ignore", "pipe", "ignore"] },
     );
-    return out.trim() !== "" ? out.trim() : null;
+    const key = out.trim();
+    return key ? { key, source: "macOS Keychain" } : null;
   } catch {
     return null;
   }
 }
 
-function keychainSetupInstructions(): string {
+function credentialSetupInstructions(): string {
+  const environmentInstructions =
+    `Set ${API_KEY_ENV} in the environment before starting Pi. ` +
+    `Get a key at https://brave.com/search/api/.`;
+  if (process.platform !== "darwin") {
+    return `brave_search is not configured. ${environmentInstructions}`;
+  }
+
   return (
     `brave_search is not configured: no keychain entry (service "${KEYCHAIN_SERVICE}", ` +
     `account "${KEYCHAIN_ACCOUNT}"). Store a key with:
@@ -276,8 +299,8 @@ function keychainSetupInstructions(): string {
     `(-w is last on purpose: it makes security prompt for the key at a hidden prompt, ` +
     `so it never lands in shell history or process args; ` +
     `-U replaces an existing entry, so the same command also rotates it). ` +
-    `Get a key at https://brave.com/search/api/. ` +
-    `The first read after storing may prompt for keychain access (choose "Always Allow").`
+    `The first read after storing may prompt for keychain access (choose "Always Allow"). ` +
+    `Alternatively, ${environmentInstructions} ${API_KEY_ENV} takes precedence over Keychain.`
   );
 }
 
