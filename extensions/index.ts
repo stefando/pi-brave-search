@@ -124,6 +124,12 @@ export default function (pi: ExtensionAPI) {
       "chunks for the top URLs — ready to synthesize without further fetching. " +
       "Use includeContent=true when you need more than the leading snippet per source.",
     parameters: Params,
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true,
+    },
 
     /** Runs each time the LLM calls the tool. */
     async execute(_toolCallId, params: SearchParams, signal?: AbortSignal) {

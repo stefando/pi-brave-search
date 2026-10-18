@@ -76,6 +76,9 @@ with the command to store it and the environment override option.
 
 ## Install into Pi
 
+Requires Node.js **22.19 or newer**. Tested against Pi **1.3.0**.
+Pi supplies the runtime packages declared as peer dependencies; do not bundle them.
+
 ```sh
 # from this directory
 pi install "$(pwd)"
@@ -90,9 +93,10 @@ pi install git:github.com/<you>/pi-brave-search
 ## Development
 
 ```sh
-npm install
+npm ci --ignore-scripts
+npm test                             # mocked fetch/keychain; no API key needed
 npm run typecheck
-npm test
+npm run format:check
 pi --extension ./extensions/index.ts   # load without installing
 ```
 

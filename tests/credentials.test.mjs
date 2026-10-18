@@ -1,20 +1,22 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
 import test from "node:test";
 import vm from "node:vm";
-import ts from "typescript";
 import { Type } from "typebox";
 
 // Run the actual extension with mocked host/OS services, never real credentials.
-const source = ts.transpileModule(
+const source = stripTypeScriptTypes(
   readFileSync(new URL("../extensions/index.ts", import.meta.url), "utf8"),
-  {
-    compilerOptions: {
-      module: ts.ModuleKind.CommonJS,
-      target: ts.ScriptTarget.ES2022,
-    },
-  },
-).outputText;
+  { sourceUrl: new URL("../extensions/index.ts", import.meta.url).href },
+)
+  // Bridge this extension's named imports and default factory to the VM's
+  // mocked require/exports, without depending on TypeScript's compiler API.
+  .replace(
+    /import\s*\{([^}]+)\}\s*from\s*("[^"]+");/g,
+    "const {$1} = require($2);",
+  )
+  .replace("export default function", "exports.default = function");
 
 function load({
   platform = "linux",
