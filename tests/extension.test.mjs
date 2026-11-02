@@ -44,7 +44,7 @@ afterEach(() => {
   syncBuiltinESMExports();
 });
 
-// Match Pi 1.3's full execute signature, including optional progress/context.
+// Match Pi 1.5's full execute signature, including optional progress/context.
 function search(params, signal) {
   return tool.execute("test-call", params, signal, undefined, {});
 }
