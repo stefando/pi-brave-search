@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.0] - 2026-11-21
+
+### Added
+
+- Added Pi 1.6 structured tool output for codemode consumers, parallel execution, and richer tool rendering with duration and error state.
+- Added Brave localization, safe-search, relevance-threshold, spellcheck, and source-metadata controls.
+- Updated Prettier to 3.10.1 and TypeBox to 1.4.7.
+
 ## [0.3.0] - 2026-11-21
 
 ### Added

@@ -14,12 +14,18 @@ synthesize without further fetching.
 
 Parameters:
 
-| Parameter        | Type                                 | Notes                                                                                    |
-| ---------------- | ------------------------------------ | ---------------------------------------------------------------------------------------- |
-| `query`          | string                               | required                                                                                 |
-| `numResults`     | number                               | 1–20, default 5                                                                          |
-| `includeContent` | boolean                              | request more query-relevant extracted chunks per source (16k token budget instead of 4k) |
-| `recencyFilter`  | `day` \| `week` \| `month` \| `year` | restrict to a time period                                                                |
+| Parameter              | Type                                              | Notes                                                                                    |
+| ---------------------- | ------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `query`                | string                                            | required                                                                                 |
+| `numResults`           | number                                            | 1–20, default 5                                                                          |
+| `includeContent`       | boolean                                           | request more query-relevant extracted chunks per source (16k token budget instead of 4k) |
+| `country`              | string                                            | two-letter country code or `ALL` for localized results                                   |
+| `searchLang`           | string                                            | language preference, such as `en` or `pt-BR`                                             |
+| `safesearch`           | `off` \| `moderate` \| `strict`                   | adult content filtering level                                                            |
+| `contextThresholdMode` | `strict` \| `balanced` \| `lenient` \| `disabled` | relevance threshold, from stricter precision to broader recall                           |
+| `spellcheck`           | boolean                                           | enable or disable Brave query spellchecking                                              |
+| `enableSourceMetadata` | boolean                                           | include source descriptions, host names, and fetch timestamps                            |
+| `recencyFilter`        | `day` \| `week` \| `month` \| `year`              | restrict to a time period                                                                |
 
 Also: `/brave-status` checks whether a credential is available and reports its source
 (environment or macOS Keychain), never key material. It does not validate the key with Brave.
