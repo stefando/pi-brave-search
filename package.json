@@ -1,6 +1,6 @@
 {
   "name": "pi-brave-search",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Minimal web search tool for Pi coding agent, backed by the Brave LLM Context API.",
   "type": "module",
   "keywords": [
@@ -26,9 +26,9 @@
     "format:check": "prettier --check ."
   },
   "devDependencies": {
-    "@earendil-works/pi-ai": "1.6.0",
-    "@earendil-works/pi-coding-agent": "1.6.0",
-    "@earendil-works/pi-tui": "1.6.0",
+    "@earendil-works/pi-ai": "1.7.0",
+    "@earendil-works/pi-coding-agent": "1.7.0",
+    "@earendil-works/pi-tui": "1.7.0",
     "prettier": "3.10.1",
     "typebox": "1.4.7",
     "typescript": "7.0.2"

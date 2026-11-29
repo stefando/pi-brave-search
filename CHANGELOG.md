@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.5.0] - 2026-11-29
+
+### Changed
+
+- Updated Pi dependencies (`@earendil-works/pi-ai`, `@earendil-works/pi-coding-agent`, `@earendil-works/pi-tui`) to 1.7.0.
+- Switched Brave LLM Context requests from GET query strings to POST JSON bodies.
+- Improved TUI rendering to reuse `lastComponent`, collapse results with `keyHint` expansion, and show partial/error/duration states.
+
+### Added
+
+- Added domain allow/block filtering (`allowedDomains` via `site:` operators and `blockedDomains` via inline Brave Goggles) plus `goggles`, `operators`, and `operatorsFallback`.
+- Added granular token/snippet budget controls (`maxTokens`, `maxTokensPerUrl`, `maxSnippets`, `maxSnippetsPerUrl`), custom `dateRange` (`YYYY-MM-DDtoYYYY-MM-DD`), raised max results to 50, and included `grounding.map` results when returned.
+
 ## [0.4.0] - 2026-11-21
 
 ### Added

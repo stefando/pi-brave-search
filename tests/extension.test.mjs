@@ -44,9 +44,13 @@ afterEach(() => {
   syncBuiltinESMExports();
 });
 
-// Match Pi 1.6's full execute signature, including optional progress/context.
 function search(params, signal) {
   return tool.execute("test-call", params, signal, undefined, {});
+}
+
+function requestBody(callIndex = 0) {
+  const [, options] = fetchMock.mock.calls[callIndex].arguments;
+  return JSON.parse(options.body);
 }
 
 test("registers a read-only web tool with a parameter schema", () => {
@@ -63,7 +67,7 @@ test("registers a read-only web tool with a parameter schema", () => {
   assert.equal(tool.executionMode, "parallel");
   assert.equal(tool.parameters.properties.numResults.type, "integer");
   assert.equal(tool.parameters.properties.numResults.minimum, 1);
-  assert.equal(tool.parameters.properties.numResults.maximum, 20);
+  assert.equal(tool.parameters.properties.numResults.maximum, 50);
   assert.deepEqual(tool.annotations, {
     readOnlyHint: true,
     destructiveHint: false,
@@ -72,14 +76,14 @@ test("registers a read-only web tool with a parameter schema", () => {
   });
 });
 
-test("sends defaults and formats only the leading snippet", async () => {
+test("sends POST JSON defaults and formats only the leading snippet", async () => {
   fetchMock.mock.mockImplementation(async () =>
     Response.json({
       grounding: {
         generic: [
           { title: "Ignored without URL" },
           {
-            url: "https://example.com",
+            url: "https://example.com/guide",
             title: "Example",
             snippets: ["First chunk", "Second chunk"],
           },
@@ -89,34 +93,46 @@ test("sends defaults and formats only the leading snippet", async () => {
   );
   const result = await search({ query: "  pi extensions  " });
   const [url, options] = fetchMock.mock.calls[0].arguments;
-  assert.equal(url.searchParams.get("q"), "pi extensions");
-  assert.equal(url.searchParams.get("count"), "5");
-  assert.equal(url.searchParams.get("maximum_number_of_urls"), "5");
-  assert.equal(url.searchParams.get("maximum_number_of_tokens"), "4096");
+  assert.equal(url, "https://api.search.brave.com/res/v1/llm/context");
+  assert.equal(options.method, "POST");
+  assert.equal(options.headers["Content-Type"], "application/json");
   assert.equal(options.headers["X-Subscription-Token"], API_KEY);
   assert.ok(options.signal instanceof AbortSignal);
+  assert.deepEqual(requestBody(), {
+    q: "pi extensions",
+    count: 5,
+    maximum_number_of_urls: 5,
+    maximum_number_of_tokens: 4096,
+  });
   assert.deepEqual(result.details, {
     provider: "brave-llm-context",
     query: "pi extensions",
     resultCount: 1,
+    sources: [
+      {
+        url: "https://example.com/guide",
+        title: "Example",
+        hostname: "example.com",
+      },
+    ],
   });
   assert.deepEqual(result.structuredContent, {
     query: "pi extensions",
     resultCount: 1,
     sources: [
       {
-        url: "https://example.com",
+        url: "https://example.com/guide",
         title: "Example",
         snippets: ["First chunk", "Second chunk"],
       },
     ],
   });
-  assert.match(result.content[0].text, /Example\n.*https:\/\/example.com/);
+  assert.match(result.content[0].text, /Example\n.*https:\/\/example\.com/);
   assert.match(result.content[0].text, /First chunk/);
   assert.doesNotMatch(result.content[0].text, /Second chunk/);
 });
 
-test("passes Brave localization and relevance controls", async () => {
+test("passes Brave localization, budget, and relevance controls", async () => {
   await search({
     query: "pi",
     country: "de",
@@ -124,18 +140,72 @@ test("passes Brave localization and relevance controls", async () => {
     safesearch: "strict",
     contextThresholdMode: "strict",
     spellcheck: false,
+    operators: true,
+    operatorsFallback: false,
     enableSourceMetadata: true,
+    maxTokens: 24576,
+    maxTokensPerUrl: 2048,
+    maxSnippets: 40,
+    maxSnippetsPerUrl: 8,
+    dateRange: "2026-10-01to2026-11-29",
+    recencyFilter: "week",
   });
-  const [url] = fetchMock.mock.calls[0].arguments;
-  assert.equal(url.searchParams.get("country"), "de");
-  assert.equal(url.searchParams.get("search_lang"), "de");
-  assert.equal(url.searchParams.get("safesearch"), "strict");
-  assert.equal(url.searchParams.get("context_threshold_mode"), "strict");
-  assert.equal(url.searchParams.get("spellcheck"), "false");
-  assert.equal(url.searchParams.get("enable_source_metadata"), "true");
+  assert.deepEqual(requestBody(), {
+    q: "pi",
+    count: 5,
+    maximum_number_of_urls: 5,
+    maximum_number_of_tokens: 24576,
+    maximum_number_of_tokens_per_url: 2048,
+    maximum_number_of_snippets: 40,
+    maximum_number_of_snippets_per_url: 8,
+    freshness: "2026-10-01to2026-11-29",
+    country: "de",
+    search_lang: "de",
+    safesearch: "strict",
+    context_threshold_mode: "strict",
+    spellcheck: false,
+    operators: true,
+    operators_fallback: false,
+    enable_source_metadata: true,
+  });
 });
 
-test("includes current source metadata in structured output", async () => {
+test("applies allowedDomains via site operators and blockedDomains via inline Goggles", async () => {
+  await search({
+    query: "quickjs wasi",
+    allowedDomains: ["https://github.com/foo", "docs.rs"],
+    blockedDomains: ["pinterest.com", "Spam.Example"],
+  });
+  const body = requestBody();
+  assert.equal(body.q, "quickjs wasi (site:github.com OR site:docs.rs)");
+  assert.equal(body.operators, true);
+  assert.equal(
+    body.goggles,
+    "$discard,site=pinterest.com\n$discard,site=spam.example",
+  );
+});
+
+test("rejects invalid domain filters, bad dateRange, and >3 goggles before fetching", async () => {
+  await assert.rejects(
+    search({ query: "pi", allowedDomains: ["bad domain"] }),
+    /invalid domain/,
+  );
+  await assert.rejects(
+    search({ query: "pi", dateRange: "2026-11-01" }),
+    /YYYY-MM-DDtoYYYY-MM-DD/,
+  );
+  await assert.rejects(
+    search({
+      query: "pi",
+      blockedDomains: ["spam.com"],
+      goggles: ["g1", "g2", "g3"],
+    }),
+    /at most 3 goggles/,
+  );
+  assert.equal(fetchMock.mock.callCount(), 0);
+});
+
+test("includes current source metadata and grounding.map deduplication", async () => {
   fetchMock.mock.mockImplementation(async () =>
     Response.json({
       grounding: {
@@ -144,6 +214,18 @@ test("includes current source metadata in structured output", async () => {
             url: "https://example.com",
             title: "Example",
             snippets: ["A fact"],
+          },
+        ],
+        map: [
+          {
+            url: "https://example.com",
+            title: "Duplicate",
+            snippets: ["Ignored"],
+          },
+          {
+            url: "https://maps.example.com/place",
+            title: "Local Place",
+            snippets: ["Open 9-5"],
           },
         ],
       },
@@ -167,6 +249,7 @@ test("includes current source metadata in structured output", async () => {
     query: "pi",
     enableSourceMetadata: true,
   });
+  assert.equal(result.details.resultCount, 2);
   assert.deepEqual(result.structuredContent.sources[0], {
     url: "https://example.com",
     title: "Example",
@@ -182,6 +265,10 @@ test("includes current source metadata in structured output", async () => {
     },
     fetchedContentTimestamp: 1763733600,
   });
+  assert.equal(
+    result.structuredContent.sources[1].url,
+    "https://maps.example.com/place",
+  );
   assert.match(result.content[0].text, /Example description/);
   assert.match(result.content[0].text, /Source age: Monday/);
 });
@@ -190,8 +277,8 @@ test("clamps the result limit and bounds expanded content", async () => {
   fetchMock.mock.mockImplementation(async () =>
     Response.json({
       grounding: {
-        generic: Array.from({ length: 25 }, () => ({
-          url: "https://example.com",
+        generic: Array.from({ length: 60 }, (_, i) => ({
+          url: `https://example.com/${i}`,
           snippets: ["First chunk", "x".repeat(9_000)],
         })),
       },
@@ -203,15 +290,92 @@ test("clamps the result limit and bounds expanded content", async () => {
     includeContent: true,
     recencyFilter: "week",
   });
-  const [url] = fetchMock.mock.calls[0].arguments;
-  assert.equal(url.searchParams.get("count"), "20");
-  assert.equal(url.searchParams.get("maximum_number_of_urls"), "20");
-  assert.equal(url.searchParams.get("maximum_number_of_tokens"), "16384");
-  assert.equal(url.searchParams.get("freshness"), "pw");
-  assert.equal(result.details.resultCount, 20);
+  const body = requestBody();
+  assert.equal(body.count, 50);
+  assert.equal(body.maximum_number_of_urls, 50);
+  assert.equal(body.maximum_number_of_tokens, 16384);
+  assert.equal(body.freshness, "pw");
+  assert.equal(result.details.resultCount, 50);
   assert.match(result.content[0].text, /First chunk\n\nx+/);
   assert.match(result.content[0].text, /content truncated at 8000 chars/);
   assert.doesNotMatch(result.content[0].text, /x{8001}/);
+});
+
+test("renderCall and renderResult reuse lastComponent and format collapsed/expanded/error states", () => {
+  const theme = {
+    fg: (_role, text) => text,
+    bold: (text) => text,
+  };
+  const call1 = tool.renderCall(
+    { query: "pi", allowedDomains: ["github.com"], recencyFilter: "day" },
+    theme,
+    { lastComponent: undefined },
+  );
+  const call2 = tool.renderCall({ query: "next" }, theme, {
+    lastComponent: call1,
+  });
+  assert.equal(call1, call2);
+  assert.match(call2.render(80).join("\n"), /brave_search "next"/);
+
+  const partial = tool.renderResult(
+    { content: [], details: undefined },
+    { expanded: false, isPartial: true },
+    theme,
+    {
+      lastComponent: undefined,
+      isError: false,
+      keyHint: (k, d) => `${k}:${d}`,
+    },
+  );
+  assert.match(partial.render(80).join("\n"), /Searching Brave/);
+
+  const collapsed = tool.renderResult(
+    {
+      content: [{ type: "text", text: "full output body" }],
+      details: {
+        provider: "brave-llm-context",
+        query: "pi",
+        resultCount: 1,
+        sources: [
+          {
+            title: "Example",
+            hostname: "example.com",
+            url: "https://example.com",
+          },
+        ],
+      },
+    },
+    { expanded: false, isPartial: false },
+    theme,
+    {
+      lastComponent: partial,
+      isError: false,
+      durationMs: 42,
+      keyHint: (_k, d) => `ctrl+o ${d}`,
+    },
+  );
+  assert.equal(collapsed, partial);
+  const collapsedText = collapsed.render(120).join("\n");
+  assert.match(collapsedText, /1 source \(42 ms\)/);
+  assert.match(collapsedText, /example\.com Example/);
+  assert.match(collapsedText, /ctrl\+o to expand/);
+  assert.doesNotMatch(collapsedText, /full output body/);
+
+  const expanded = tool.renderResult(
+    {
+      content: [{ type: "text", text: "full output body" }],
+      details: {
+        provider: "brave-llm-context",
+        query: "pi",
+        resultCount: 1,
+        sources: [],
+      },
+    },
+    { expanded: true, isPartial: false },
+    theme,
+    { lastComponent: collapsed, isError: false, durationMs: 42 },
+  );
+  assert.match(expanded.render(120).join("\n"), /full output body/);
 });
 
 test("reports no results for an empty response", async () => {

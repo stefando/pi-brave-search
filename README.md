@@ -9,7 +9,7 @@ failures surface as plain errors so the wires stay visible.
 ## The tool
 
 `brave_search` — search the web and get ranked, **pre-extracted content chunks** per URL
-(from the `/res/v1/llm/context` endpoint, not plain `/web/search`). Results are ready to
+(via `POST /res/v1/llm/context`, not plain `/web/search`). Results are ready to
 synthesize without further fetching.
 
 Parameters:
@@ -17,15 +17,25 @@ Parameters:
 | Parameter              | Type                                              | Notes                                                                                    |
 | ---------------------- | ------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | `query`                | string                                            | required                                                                                 |
-| `numResults`           | number                                            | 1–20, default 5                                                                          |
+| `numResults`           | number                                            | 1–50, default 5                                                                          |
 | `includeContent`       | boolean                                           | request more query-relevant extracted chunks per source (16k token budget instead of 4k) |
+| `maxTokens`            | number                                            | 1024–32768 total token budget (overrides `includeContent` default)                       |
+| `maxTokensPerUrl`      | number                                            | 512–8192 token budget per URL                                                            |
+| `maxSnippets`          | number                                            | 1–256 total extracted chunks                                                             |
+| `maxSnippetsPerUrl`    | number                                            | 1–100 extracted chunks per URL                                                           |
+| `allowedDomains`       | string[]                                          | restrict results to these domains via `site:` operators                                  |
+| `blockedDomains`       | string[]                                          | exclude results from these domains via inline Brave Goggles                              |
+| `goggles`              | string[]                                          | up to 3 Brave Goggle URLs or inline rule strings                                         |
 | `country`              | string                                            | two-letter country code or `ALL` for localized results                                   |
 | `searchLang`           | string                                            | language preference, such as `en` or `pt-BR`                                             |
 | `safesearch`           | `off` \| `moderate` \| `strict`                   | adult content filtering level                                                            |
 | `contextThresholdMode` | `strict` \| `balanced` \| `lenient` \| `disabled` | relevance threshold, from stricter precision to broader recall                           |
 | `spellcheck`           | boolean                                           | enable or disable Brave query spellchecking                                              |
+| `operators`            | boolean                                           | honor search operators such as `site:` (default `true`)                                  |
+| `operatorsFallback`    | boolean                                           | fall back to normal results if operator queries fail (default `true`)                    |
 | `enableSourceMetadata` | boolean                                           | include source descriptions, host names, and fetch timestamps                            |
 | `recencyFilter`        | `day` \| `week` \| `month` \| `year`              | restrict to a time period                                                                |
+| `dateRange`            | string                                            | custom `YYYY-MM-DDtoYYYY-MM-DD` range (overrides `recencyFilter`)                        |
 
 Also: `/brave-status` checks whether a credential is available and reports its source
 (environment or macOS Keychain), never key material. It does not validate the key with Brave.
@@ -82,7 +92,7 @@ with the command to store it and the environment override option.
 
 ## Install into Pi
 
-Requires Node.js **22.19 or newer**. Tested against Pi **1.6.0**.
+Requires Node.js **22.19 or newer**. Tested against Pi **1.7.0**.
 Pi supplies the runtime packages declared as peer dependencies; do not bundle them.
 
 ```sh
@@ -115,12 +125,12 @@ Inherited from hard-won lessons (see the `pi-web-access` fork this started as):
    `X-Subscription-Token` in some error bodies), and is never displayed by any
    command or status output.
 2. **Timeout + abort** — hard 30s timeout, combined with the caller's abort signal.
-3. **Bounded output** — results are capped at 20; inline content is capped at 8k chars
+3. **Bounded output** — results are capped at 50; inline content is capped at 8k chars
    per source so one long page can't blow the context window.
 
 ## Roadmap
 
-- [ ] domain allow/block filters
+- [x] domain allow/block filters
 - [ ] store full results out-of-context, retrievable by id (like `pi-web-access`'s `responseId`)
 - [ ] upstream the `llm/context` support into `pi-web-access` (this project began as that fork)
 
