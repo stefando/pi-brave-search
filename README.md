@@ -92,7 +92,7 @@ with the command to store it and the environment override option.
 
 ## Install into Pi
 
-Requires Node.js **22.19 or newer**. Tested against Pi **1.7.0**.
+Requires Node.js **22.19 or newer**. Tested against Pi **1.8.0**.
 Pi supplies the runtime packages declared as peer dependencies; do not bundle them.
 
 ```sh

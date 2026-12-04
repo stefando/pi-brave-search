@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Updated Pi dependencies (`@earendil-works/pi-ai`, `@earendil-works/pi-coding-agent`, `@earendil-works/pi-tui`) to 1.8.0 and Prettier to 3.10.2. No code changes were needed for Pi 1.8.0.
+
 ## [0.5.0] - 2026-11-29
 
 ### Changed
